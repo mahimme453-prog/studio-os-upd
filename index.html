@@ -2250,13 +2250,19 @@ html[data-theme="dark"] .off-page { background: #2b2b2b; color: #eee; }
 .live-wx-form input { min-width:110px; flex:1; padding:6px 8px; border:1px solid #ffffff70; border-radius:5px; background:#fff; color:#222; }
 .live-wx-note { margin-top:10px; font-size:11px; color:#e4edf8; }
 /* Phone windows leave a narrow desktop margin; the taskbar arrow tucks them away. */
-#phone-app-toggle { display:none; }
+#phone-app-toggle, #phone-clean-toggle { display:none; }
 @media (orientation: portrait) and (max-width: 600px), (orientation: landscape) and (max-height: 600px) and (max-width: 1100px) {
   #wins .win { inset:7px 12px 10px !important; width:auto !important; height:auto !important; min-width:0; min-height:0; border:1px solid var(--edge-line); border-radius:14px; box-shadow:0 10px 30px #0004; }
   body.phone-apps-tucked #wins { visibility:hidden; }
   body.phone-apps-tucked #wins .win { visibility:hidden; pointer-events:none; }
   #phone-app-toggle { display:grid; place-items:center; position:absolute; right:12px; bottom:calc(100% + 5px); width:44px; height:34px; color:var(--text); background:var(--tb-bg); border:1px solid var(--edge-line); border-radius:18px; box-shadow:0 3px 12px #0004; }
   #phone-app-toggle[aria-expanded=true] svg { transform:rotate(180deg); }
+  #phone-clean-toggle { display:block; position:absolute; right:62px; bottom:calc(100% + 5px); min-height:34px; padding:0 12px; border-radius:18px; color:var(--text); background:var(--tb-bg); border:1px solid var(--edge-line); box-shadow:0 3px 12px #0004; font:600 12px system-ui,sans-serif; }
+  body.phone-apps-tucked #phone-clean-toggle { display:none; }
+  body.phone-clean-apps #wins .win:not(.minimized) { inset:0 0 44px !important; border:0; border-radius:0 0 16px 16px; box-shadow:none; }
+  body.phone-clean-apps #wins .win:not(.active) { visibility:hidden; }
+  body.phone-clean-apps #wins .titlebar { display:none; }
+
   #wins .win .rs, #wins .win .cap.max { display:none; }
   #wins .titlebar { height:40px; padding-left:12px; touch-action:manipulation; }
   #wins .tb-t .tx { font-size:14px; font-weight:600; }
@@ -2482,6 +2488,7 @@ html[data-theme="dark"] .off-page { background: #2b2b2b; color: #eee; }
 
   <!-- ---------- Taskbar ---------- -->
   <footer id="taskbar">
+    <button id="phone-clean-toggle" type="button" aria-pressed="false">Hide blocky</button>
     <button id="phone-app-toggle" type="button" aria-controls="wins" aria-expanded="false" aria-label="Show apps" title="Show apps"><svg width="17" height="17" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <div class="tb-left">
       <button class="tb-widgets-pill" id="widgets-pill">
@@ -4023,6 +4030,11 @@ function init() {
     if (!e.target.closest('input, textarea, [contenteditable]')) e.preventDefault();
   });
 
+  $('#phone-clean-toggle').onclick = e => {
+    const clean=document.body.classList.toggle('phone-clean-apps');
+    e.currentTarget.setAttribute('aria-pressed',String(clean));
+    e.currentTarget.textContent=clean?'Show window bars':'Hide blocky';
+  };
   $('#phone-app-toggle').onclick = () => {
     if (document.body.classList.contains('phone-apps-tucked')) {
       tuckPhoneApps(false);
@@ -8017,5 +8029,6 @@ reg({ id:'messages', name:'Messages', icon:ICONS.mail, sPin:true, w:780, h:590, 
 }});
 
 </script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6bf3fda5b75cc07',t:'MTc5NzYwODI1Mg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6bf3fda5b75cc07',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>
