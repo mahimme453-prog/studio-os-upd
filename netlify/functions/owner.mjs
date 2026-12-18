@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
 import { getStore } from '@netlify/blobs';
 const respond = (body,status=200,headers={}) => Response.json(body,{status,headers:{'Cache-Control':'no-store',...headers}});
 const equal = (a,b) => { const x=Buffer.from(a),y=Buffer.from(b); return x.length===y.length && timingSafeEqual(x,y); };
@@ -13,16 +13,36 @@ export default async function handler(req) {
   const [expiry,sig]=token.split('.');
   const owner=!!sig && /^\d{10}$/.test(expiry) && Number(expiry)>Date.now()/1000 && equal(sig,sign(expiry));
   try {
+    if (action==='signup-count' && req.method==='GET') {
+      const store=getStore('studio-signups');
+      let count=0;
+      for await (const page of store.list({paginate:true})) count+=page.blobs.length;
+      return respond({count});
+    }
     if (req.method==='GET') {
       if (action==='session') return respond({owner});
+      if (action==='wallpaper') {
+        const store=getStore({name:'studio-owner',consistency:'strong'});
+        const result=await store.getWithMetadata('wallpaper',{type:'json'});
+        const wallpaper=result?.data ?? null;
+        return respond(wallpaper && wallpaper.version===url.searchParams.get('version') ? {unchanged:true} : {wallpaper});
+      }
       if (action!=='announcement') return respond({error:'Not found.'},404);
       return respond({announcement:await getStore({name:'studio-owner',consistency:'strong'}).get('announcement',{type:'json'})});
     }
     if (req.method!=='POST') return respond({error:'Method not allowed.'},405);
     if (req.headers.get('origin')!==url.origin) return respond({error:'Invalid origin.'},403);
+    if (action==='wallpaper' && !owner) return respond({error:'Owner sign-in required.'},401);
+    const limit=action==='wallpaper'?1050000:4096;
+    if (Number(req.headers.get('content-length'))>limit) return respond({error:'Request too large.'},413);
     const text=await req.text();
-    if (text.length>4096) return respond({error:'Request too large.'},413);
+    if (text.length>limit) return respond({error:'Request too large.'},413);
     let input; try { input=JSON.parse(text); } catch { return respond({error:'Invalid request.'},400); }
+    if (action==='signup-count') {
+      if (typeof input?.id!=='string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(input.id)) return respond({error:'Invalid signup ID.'},400);
+      await getStore('studio-signups').set(input.id,'1',{onlyIfNew:true});
+      return respond({recorded:true});
+    }
     if (action==='login') {
       if (input?.username!=='admin' || typeof input.password!=='string' || !equal(input.password,password)) return respond({error:'Incorrect owner credentials.'},401);
       const until=Math.floor(Date.now()/1000)+3600;
@@ -30,6 +50,14 @@ export default async function handler(req) {
     }
     if (action==='logout') return respond({owner:false},200,{'Set-Cookie':`studio_owner=; ${cookieOptions}; Max-Age=0`});
     if (!owner) return respond({error:'Owner sign-in required.'},401);
+    if (action==='wallpaper') {
+      const store=getStore({name:'studio-owner',consistency:'strong'});
+      if (input?.image===null) { await store.delete('wallpaper'); return respond({wallpaper:null}); }
+      if (typeof input?.image!=='string' || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(input.image) || !Buffer.from(input.image.slice(23),'base64').subarray(0,3).equals(Buffer.from([255,216,255]))) return respond({error:'Choose a valid JPEG image.'},400);
+      const wallpaper={image:input.image,version:randomUUID()};
+      await store.setJSON('wallpaper',wallpaper);
+      return respond({wallpaper});
+    }
     if (action==='announcement') {
       const message=typeof input?.message==='string'?input.message.trim():null;
       if (message===null || message.length>500) return respond({error:'Use up to 500 characters.'},400);
