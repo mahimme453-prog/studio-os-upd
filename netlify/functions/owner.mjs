@@ -3,6 +3,16 @@ import { getStore } from '@netlify/blobs';
 const respond = (body,status=200,headers={}) => Response.json(body,{status,headers:{'Cache-Control':'no-store',...headers}});
 const equal = (a,b) => { const x=Buffer.from(a),y=Buffer.from(b); return x.length===y.length && timingSafeEqual(x,y); };
 const cookieOptions='Path=/.netlify/functions/owner; HttpOnly; Secure; SameSite=Strict';
+const statApps = ['edge','messages','photos','paint','notepad','explorer','youtube','weather','settings','calc','calendar','camera','clock','excel','games','instagram','mail','maps','powerpoint','snip','store','terminal','word'];
+async function statsUpdate(store,key,merge) {
+  for (let attempt=0;attempt<6;attempt++) {
+    const old=await store.getWithMetadata(key,{type:'json'});
+    const next=merge(old?.data || {});
+    const result=await store.setJSON(key,next,old?{onlyIfMatch:old.etag}:{onlyIfNew:true});
+    if (result.modified) return;
+  }
+  throw Error('Statistics busy');
+}
 export default async function handler(req) {
   const secret=process.env.STUDIO_OWNER_SECRET, password=process.env.STUDIO_OWNER_PASSWORD;
   if (!secret || secret.length<32 || !password || password.length<16) return respond({error:'Owner services are not configured.'},503);
@@ -13,6 +23,17 @@ export default async function handler(req) {
   const [expiry,sig]=token.split('.');
   const owner=!!sig && /^\d{10}$/.test(expiry) && Number(expiry)>Date.now()/1000 && equal(sig,sign(expiry));
   try {
+    if (action==='stats' && req.method==='GET') {
+      if (!owner) return respond({error:'Owner sign-in required.'},401);
+      const store=getStore({name:'studio-stats',consistency:'strong'});
+      const now=Date.now(), minute=Math.floor(now/60000), day=new Date(now).toISOString().slice(0,10);
+      const [a,b,c,apps]=await Promise.all([minute,minute-1,minute-2].map(m=>store.get('presence/'+(m%5),{type:'json'})).concat(store.get('apps/'+day,{type:'json'})));
+      const active=new Set();
+      for(const bucket of [a,b,c]) for(const [id,seen] of Object.entries(bucket||{})) if(seen>=now-120000) active.add(id);
+      let signups=0;
+      for await(const page of getStore('studio-signups').list({paginate:true})) signups+=page.blobs.length;
+      return respond({online:active.size,signups,apps:apps||{},day});
+    }
     if (action==='signup-count' && req.method==='GET') {
       const store=getStore('studio-signups');
       let count=0;
@@ -38,6 +59,19 @@ export default async function handler(req) {
     const text=await req.text();
     if (text.length>limit) return respond({error:'Request too large.'},413);
     let input; try { input=JSON.parse(text); } catch { return respond({error:'Invalid request.'},400); }
+    if (action==='stats-pulse') {
+      if(typeof input?.id!=='string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(input.id)) return respond({error:'Invalid session ID.'},400);
+      const store=getStore({name:'studio-stats',consistency:'strong'});
+      const now=Date.now(), minute=Math.floor(now/60000);
+      const apps=Object.entries(input.apps||{}).filter(([id,n])=>statApps.includes(id)&&Number.isInteger(n)&&n>0&&n<=100);
+      // Rotate presence keys so older activity is overwritten, not kept as a session history.
+      await statsUpdate(store,'presence/'+(minute%5),old=>Object.fromEntries([...Object.entries(old).filter(([,t])=>t>=minute*60000),[input.id,now]]));
+      if(apps.length) await statsUpdate(store,'apps/'+new Date(now).toISOString().slice(0,10),old=>{
+        for(const [id,n] of apps) old[id]=(old[id]||0)+n;
+        return old;
+      });
+      return respond({recorded:true});
+    }
     if (action==='signup-count') {
       if (typeof input?.id!=='string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(input.id)) return respond({error:'Invalid signup ID.'},400);
       await getStore('studio-signups').set(input.id,'1',{onlyIfNew:true});

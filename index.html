@@ -2347,7 +2347,7 @@ html[data-theme="dark"] .off-page { background: #2b2b2b; color: #eee; }
 
 <!-- ============================ DESKTOP ============================ -->
 <div id="desktop">
-  <span id="visitor-count" hidden title="Studio LS profiles created since signup counting began">Signups: —</span>
+  <span id="visitor-count" hidden title="Anonymous signup totals. Signed-in desktops also report approximate presence and aggregate app opens, not search text or credentials.">Signups: —</span>
   <div id="wallpaper"></div>
   <div id="dicons"></div>
 
@@ -3456,6 +3456,7 @@ function zoneRect(z) {
 function launch(appId, opts = {}) {
   const app = APPS[appId];
   if (!app) return null;
+  if (!opts.welcomeGuide) recordStudioAppOpen(appId);
   if (app.run) { closeAllFly(); app.run(opts); return null; }
   const existing = WM.winsOf(appId)[0];
   if (existing && !opts.forceNew) {
@@ -3685,6 +3686,7 @@ function lockLogin(key, remember = true) {
   rememberSession(remember ? key : null);
   CUR_USER = key;
   registerStudioSignup(key);
+  sendStudioStats();
   LAST_USER = key;
   lockSel = key;
   lastSave();
@@ -4050,6 +4052,8 @@ function init() {
   loadWeather();
   setInterval(() => { if (!document.hidden && weatherState.phase === 'ready' && Date.now() - weatherState.updated >= 900000) loadWeather(); }, 60000);
   initStudioAnnouncements();
+  setInterval(sendStudioStats,60000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden) sendStudioStats();});
   runBoot();
 }
 
@@ -7888,6 +7892,31 @@ async function ownerRequest(action, data) {
   if (!response.ok || !Object.keys(json).length) throw Error(json.error || 'Owner services are not available on this build.');
   return json;
 }
+const studioStatApps={edge:'Chrome',messages:'Messages',photos:'Photos',paint:'Paint',notepad:'Notepad',explorer:'File Explorer',youtube:'YouTube',weather:'Weather',settings:'Settings',calc:'Calculator',calendar:'Calendar',camera:'Camera',clock:'Clock',excel:'Excel',games:'Games',instagram:'Instagram',mail:'Mail',maps:'Maps',powerpoint:'PowerPoint',snip:'Snipping Tool',store:'Store',terminal:'Terminal',word:'Word'};
+let studioStatsId='',studioStatsPending=Object.create(null),studioStatsLast=0;
+function recordStudioAppOpen(id) {
+  if(!CUR_USER || !Object.prototype.hasOwnProperty.call(studioStatApps,id)) return;
+  studioStatsPending[id]=Math.min(100,(studioStatsPending[id]||0)+1);
+}
+function sendStudioStats() {
+  const now=Date.now();
+  if(location.hostname!=='windowstudiols.netlify.app'||!CUR_USER||document.hidden||now-studioStatsLast<45000||typeof crypto.randomUUID!=='function') return;
+  studioStatsId=studioStatsId||crypto.randomUUID(); studioStatsLast=now;
+  const apps=studioStatsPending; studioStatsPending=Object.create(null);
+  ownerRequest('stats-pulse',{id:studioStatsId,apps}).catch(()=>{});
+}
+async function readOwnerStats(section) {
+  const output=$('[data-stats-output]',section), btn=$('[data-stats-refresh]',section);
+  btn.disabled=true; output.textContent='Loading statistics…';
+  try {
+    const {online,signups,apps,day}=await ownerRequest('stats');
+    output.textContent=`Online now (approx.): ${online} · Profiles created: ${signups}`;
+    const title=document.createElement('p'); title.textContent=`App opens today (${day} UTC)`; output.append(title);
+    const rows=Object.entries(apps||{}).filter(([id])=>Object.prototype.hasOwnProperty.call(studioStatApps,id)).sort((a,b)=>b[1]-a[1]);
+    if(!rows.length) {const empty=document.createElement('p'); empty.textContent='No app opens recorded yet.'; output.append(empty);}
+    else {const ul=document.createElement('ul'); for(const [id,count] of rows) {const li=document.createElement('li'); li.textContent=`${studioStatApps[id]}: ${count}`; ul.append(li);} output.append(ul);}
+  } catch(e) {output.textContent=e.message;} finally {btn.disabled=false;}
+}
 let studioSignupCountTicket=0;
 async function syncStudioSignupCount() {
   const ticket=++studioSignupCountTicket;
@@ -8000,7 +8029,10 @@ function buildOwnerPanel(body, win) {
   }
   function panel() {
     title.textContent = 'owner.exe';
-    body.innerHTML = '<section class="studio-owner"><h2>owner.exe</h2><p>Publish an announcement to visitors on this site. Open desktops check for updates every 30 seconds.</p><form><label>Announcement<textarea name="message" maxlength="500" rows="5" required placeholder="Write a message or release note…"></textarea></label><div><button class="btn">Broadcast</button> <button class="btn" type="button" data-owner-clear>Clear</button> <button class="btn" type="button" data-owner-out>Sign out</button></div><p role="status"></p></form></section>';
+    body.innerHTML = '<section class="studio-owner"><h2>owner.exe</h2><p>Publish an announcement to visitors on this site. Open desktops check for updates every 30 seconds.</p><form><label>Announcement<textarea name="message" maxlength="500" rows="5" required placeholder="Write a message or release note…"></textarea></label><div><button class="btn">Broadcast</button> <button class="btn" type="button" data-owner-clear>Clear</button> <button class="btn" type="button" data-owner-out>Sign out</button></div><p role="status"></p></form><details data-owner-stats><summary>Stats</summary><button type="button" class="btn" data-stats-refresh>Refresh stats</button><div data-stats-output aria-live="polite"></div></details></section>';
+    const stats=$('[data-owner-stats]',body);
+    stats.ontoggle=()=>{if(stats.open) readOwnerStats(stats);};
+    $('[data-stats-refresh]',stats).onclick=()=>readOwnerStats(stats);
     const form = $('form',body), status = $('[role=status]',form), field = form.elements.message;
     ownerRequest('announcement').then(({announcement}) => { if (!field.value && announcement) field.value = announcement.message; }).catch(()=>{});
     const update = async message => {
@@ -8029,6 +8061,5 @@ reg({ id:'messages', name:'Messages', icon:ICONS.mail, sPin:true, w:780, h:590, 
 }});
 
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6bf3fda5b75cc07',t:'MTc5NzYwODI1Mg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6bf3fda5b75cc07',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>
